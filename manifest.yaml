@@ -1,0 +1,14 @@
+id: garmin-running
+name: Garmin Running
+summary: Garmin runs and Body Battery
+desc: Displays your weekly running total, latest Garmin run, and Body Battery using the Garmin Connect Personal API.
+author: msgreenf
+refresh_interval_seconds: 600
+network_hosts:
+    - personal.connectapi.garmin.com
+credentials:
+    - id: api_key
+      owner: user
+      provider: personal.connectapi.garmin.com
+      required: true
+app_id: 4351039d-f7a9-48a3-bd0c-2f3311fa5faf
