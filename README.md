@@ -35,7 +35,7 @@ A [Niblet](https://www.heyniblet.com/) 64×32 pixel display app that shows your 
 | `weekly_goal` | Weekly distance target (`0` hides goal bar) | `30` |
 | `week_start` | `monday` or `sunday` | `monday` |
 | `all_activities_last` | Show latest activity of any type instead of runs only | `false` |
-| `timezone` | IANA timezone for today/week boundaries | `America/New_York` |
+| `location` | Location picker for local timezone (today/week boundaries) | `America/New_York` |
 
 ## Security & Privacy
 

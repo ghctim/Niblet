@@ -6,11 +6,14 @@ and Body Battery (with charge/drain & resting HR).
 """
 
 load("cache.star", "cache")
+load("encoding/json.star", "json")
 load("hash.star", "hash")
 load("http.star", "http")
 load("render.star", "render")
 load("schema.star", "schema")
 load("time.star", "time")
+
+DEFAULT_TIMEZONE = "America/New_York"
 
 GARMIN_BASE = "https://personal.connectapi.garmin.com"
 TOKEN_URL = GARMIN_BASE + "/personalapitoken-service/personal-api/personal-api-key/token"
@@ -54,7 +57,7 @@ def main(config):
     view_mode = config.get("view_mode") or "cycle"
     units = config.get("units") or "mi"
     week_start = config.get("week_start") or "monday"
-    tz = config.get("timezone") or config.get("$tz") or "America/New_York"
+    tz = resolve_timezone(config)
     goal = parse_float(config.get("weekly_goal") or "30", 30.0)
     include_all_last = config.bool("all_activities_last", False)
 
@@ -115,14 +118,18 @@ def get_access_token(api_key, force_refresh = False):
     if resp.status_code != 200:
         return None, "AUTH ERR %d" % resp.status_code
 
-    token = resp.body().strip()
+    raw_body = resp.body() or ""
+    token = raw_body.strip()
     if token.startswith("{"):
-        parsed = resp.json()
-        token = parsed.get("access_token") or parsed.get("token") or ""
-    elif token.startswith('"') and token.endswith('"'):
+        parsed = json.decode(token, default = None)
+        if type(parsed) == "dict":
+            token = parsed.get("access_token") or parsed.get("token") or ""
+        else:
+            token = ""
+    elif token.startswith('"') and token.endswith('"') and len(token) >= 2:
         token = token[1:-1]
 
-    if not token:
+    if type(token) != "string" or not token:
         return None, "NO TOKEN"
 
     cache.set(cache_key, token, ttl_seconds = TOKEN_TTL)
@@ -148,9 +155,9 @@ def fetch_activities(token, running_only = True, limit = 30):
     if resp.status_code != 200:
         return [], resp.status_code
 
-    body = resp.json()
+    body = json.decode(resp.body() or "", default = None)
     if type(body) != "list":
-        return [], 200
+        return [], 502
     return body, 200
 
 def fetch_daily_summary(token, date_str):
@@ -166,14 +173,29 @@ def fetch_daily_summary(token, date_str):
     if resp.status_code != 200:
         return {}, resp.status_code
 
-    body = resp.json()
+    body = json.decode(resp.body() or "", default = None)
     if type(body) != "dict":
-        return {}, 200
+        return {}, 502
     return body, 200
 
 # ---------------------------------------------------------------------------
 # Data aggregation
 # ---------------------------------------------------------------------------
+
+def resolve_timezone(config):
+    loc_raw = config.get("location")
+    if loc_raw:
+        loc = json.decode(loc_raw, default = None)
+        if type(loc) == "dict":
+            loc_tz = loc.get("timezone")
+            if type(loc_tz) == "string" and loc_tz and time.is_valid_timezone(loc_tz):
+                return loc_tz
+
+    for candidate in (config.get("timezone"), config.get("$tz")):
+        if type(candidate) == "string" and candidate and time.is_valid_timezone(candidate):
+            return candidate
+
+    return DEFAULT_TIMEZONE
 
 def get_week_dates(now, week_start):
     weekday_map = WEEKDAYS_SUN if week_start == "sunday" else WEEKDAYS_MON
@@ -198,6 +220,8 @@ def build_view_data(runs, last_act, summary, week_dates):
     week_count = 0
 
     for r in runs:
+        if type(r) != "dict":
+            continue
         start_local = r.get("startTimeLocal") or ""
         act_date = start_local[:10]
         if act_date >= week_start_str and act_date <= week_end_str:
@@ -212,8 +236,10 @@ def build_view_data(runs, last_act, summary, week_dates):
     daily_bars = [day_meters[d] for d in week_dates]
 
     last_info = None
-    if last_act:
-        act_type = (last_act.get("activityType") or {}).get("typeKey") or "running"
+    if type(last_act) == "dict":
+        act_type_obj = last_act.get("activityType")
+        act_type = act_type_obj.get("typeKey") if type(act_type_obj) == "dict" else "running"
+        act_type = act_type or "running"
         last_info = {
             "name": last_act.get("activityName") or "Run",
             "date": (last_act.get("startTimeLocal") or "")[:10],
@@ -1009,12 +1035,11 @@ def get_schema():
                 icon = "personRunning",
                 default = False,
             ),
-            schema.Text(
-                id = "timezone",
-                name = "Timezone",
-                desc = "IANA timezone (e.g. America/New_York).",
-                icon = "clock",
-                default = "America/New_York",
+            schema.Location(
+                id = "location",
+                name = "Location",
+                desc = "Location for your local timezone (today and week boundaries).",
+                icon = "locationDot",
             ),
         ],
     )
