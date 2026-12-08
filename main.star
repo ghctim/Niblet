@@ -801,7 +801,7 @@ def render_summary(data, units, goal):
     )
 
 def render_error(msg):
-    return render_message("GARMIN", msg, C_RED)
+    return render.Root(child = render_message("GARMIN", msg, C_RED))
 
 def render_message(title, msg, color):
     return render.Box(
