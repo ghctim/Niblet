@@ -62,9 +62,10 @@ def main(config):
     include_all_last = config.bool("all_activities_last", False)
 
     now = time.now().in_location(tz)
+    utc_noon = time.time(year = now.year, month = now.month, day = now.day, hour = 12, location = "UTC")
     today_str = now.format("2006-01-02")
-    yesterday_str = (now - time.parse_duration("24h")).format("2006-01-02")
-    week_dates = get_week_dates(now, week_start)
+    yesterday_str = (utc_noon - time.parse_duration("24h")).format("2006-01-02")
+    week_dates = get_week_dates(now, utc_noon, week_start)
 
     if not api_key:
         data = get_demo_data(today_str)
@@ -197,10 +198,10 @@ def resolve_timezone(config):
 
     return DEFAULT_TIMEZONE
 
-def get_week_dates(now, week_start):
+def get_week_dates(now, utc_noon, week_start):
     weekday_map = WEEKDAYS_SUN if week_start == "sunday" else WEEKDAYS_MON
     day_idx = weekday_map.get(now.format("Mon"), 0)
-    monday_or_sun = now - time.parse_duration("%dh" % (day_idx * 24))
+    monday_or_sun = utc_noon - time.parse_duration("%dh" % (day_idx * 24))
     dates = []
     for i in range(7):
         d = monday_or_sun + time.parse_duration("%dh" % (i * 24))
@@ -383,7 +384,19 @@ def render_weekly(data, units, goal, today_str, week_dates, is_demo = False):
         if dist > 0 and fill_w < 1:
             fill_w = 1
         bar_col = C_GREEN if dist >= goal else C_BLUE
-        goal_txt = "GOAL %d%%" % pct if dist >= goal else "%d%%/%s%s" % (pct, format_clean_num(goal), unit_lbl)
+        dur_txt = format_duration_short(data["week_seconds"])
+        max_left = 14 - len(dur_txt)
+        if dist >= goal:
+            goal_txt = "GOAL %d%%" % pct
+            if len(goal_txt) > max_left:
+                goal_txt = "%d%%!" % pct
+        else:
+            goal_num = format_clean_num(goal)
+            goal_txt = "%d%%/%s%s" % (pct, goal_num, unit_lbl)
+            if len(goal_txt) > max_left:
+                goal_txt = "%d%%/%s" % (pct, goal_num)
+            if len(goal_txt) > max_left:
+                goal_txt = "%d%%" % pct
         bottom_widget = render.Column(
             children = [
                 render.Box(width = 60, height = 1, color = C_BG),
@@ -399,7 +412,7 @@ def render_weekly(data, units, goal, today_str, week_dates, is_demo = False):
                     main_align = "space_between",
                     children = [
                         render.Text(goal_txt, font = "tom-thumb", color = C_GREEN if dist >= goal else C_MUTED),
-                        render.Text(format_duration_short(data["week_seconds"]), font = "tom-thumb", color = C_LIGHT),
+                        render.Text(dur_txt, font = "tom-thumb", color = C_LIGHT),
                     ],
                 ),
             ],
@@ -577,7 +590,7 @@ def render_body_battery(data, is_demo = False):
     bb = data["bb"]
     cur = bb["current"]
     if cur == None:
-        return render_message("BODY BATT", "NO DATA", C_MUTED)
+        return render_message("BATTERY", "NO DATA", C_MUTED)
 
     bb_color = battery_color(cur)
     val_str = "%d" % cur
@@ -643,7 +656,7 @@ def render_body_battery(data, is_demo = False):
         height = 32,
         color = C_BG,
         child = render.Padding(
-            pad = (2, 1, 2, 1),
+            pad = (1, 1, 1, 1),
             child = render.Column(
                 expanded = True,
                 main_align = "space_between",
@@ -659,7 +672,7 @@ def render_body_battery(data, is_demo = False):
                                 children = [
                                     garmin_triangle(bb_color),
                                     render.Box(width = 2, height = 1),
-                                    render.Text("BODY BATT", font = "tom-thumb", color = C_MUTED),
+                                    render.Text("BATTERY", font = "tom-thumb", color = C_MUTED),
                                 ],
                             ),
                             hdr_right,
@@ -704,6 +717,8 @@ def render_summary(data, units, goal):
     if last:
         l_dist = "%s%s" % (format_dist(meters_to_units(last["meters"], units)), units)
         l_pace = format_pace(last["speed"], units)
+        if len(l_dist) + len(l_pace) >= 13 and len(l_pace) > 2:
+            l_pace = l_pace[:-2]
     else:
         l_dist = "--"
         l_pace = ""
@@ -715,14 +730,14 @@ def render_summary(data, units, goal):
 
     goal_fill = 0
     if goal > 0:
-        goal_fill = int((min_val(wk_dist, goal) / goal) * 60.0 + 0.5)
+        goal_fill = int((min_val(wk_dist, goal) / goal) * 62.0 + 0.5)
 
     return render.Box(
         width = 64,
         height = 32,
         color = C_BG,
         child = render.Padding(
-            pad = (2, 1, 2, 1),
+            pad = (1, 1, 1, 1),
             child = render.Column(
                 expanded = True,
                 main_align = "space_between",
@@ -736,7 +751,8 @@ def render_summary(data, units, goal):
                                 children = [
                                     render.Row(
                                         children = [
-                                            render.Text("WK ", font = "tom-thumb", color = C_BLUE),
+                                            render.Text("WK", font = "tom-thumb", color = C_BLUE),
+                                            render.Box(width = 2, height = 1),
                                             render.Text(wk_str, font = "tom-thumb", color = C_WHITE),
                                         ],
                                     ),
@@ -746,9 +762,9 @@ def render_summary(data, units, goal):
                             render.Row(
                                 children = [
                                     render.Box(width = goal_fill, height = 2, color = C_GREEN if wk_dist >= goal else C_BLUE),
-                                    render.Box(width = 60 - goal_fill, height = 2, color = C_TRACK),
+                                    render.Box(width = 62 - goal_fill, height = 2, color = C_TRACK),
                                 ],
-                            ) if goal > 0 else render.Box(width = 60, height = 1, color = C_TRACK),
+                            ) if goal > 0 else render.Box(width = 62, height = 1, color = C_TRACK),
                         ],
                     ),
                     # Row 2: Last run
@@ -758,7 +774,8 @@ def render_summary(data, units, goal):
                         children = [
                             render.Row(
                                 children = [
-                                    render.Text("RN ", font = "tom-thumb", color = C_MUTED),
+                                    render.Text("RN", font = "tom-thumb", color = C_MUTED),
+                                    render.Box(width = 2, height = 1),
                                     render.Text(l_dist, font = "tom-thumb", color = C_WHITE),
                                 ],
                             ),
